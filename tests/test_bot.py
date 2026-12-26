@@ -7,6 +7,7 @@ from helpers import ADMIN, STRANGER, FakeTelegram, message, poll, quiz, start
 from src.bot import run
 from src.config import Config
 from src.gitsync import SyncError, commit_and_push
+from src.storage import from_row
 
 CONFIG = Config("1:x", frozenset({ADMIN}))
 
@@ -17,14 +18,14 @@ def read(root, name):
 
 def bank(root):
     names = read(root, "quizzes/index.json")
-    return [q for name in names for q in read(root, f"quizzes/{name}")]
+    return [from_row(row) for name in names for row in read(root, f"quizzes/{name}")]
 
 
 def test_anyone_can_send_but_only_admin_start_processes(tmp_path):
     api = FakeTelegram(quiz(10, question="From stranger?"), start(11, STRANGER))
     run(api, CONFIG, tmp_path)
     assert bank(tmp_path) == [] and api.sent == []
-    assert [q["question"] for q in read(tmp_path, "state/inbox.json")] == ["From stranger?"]
+    assert [row[0] for row in read(tmp_path, "state/inbox.json")] == ["From stranger?"]
 
     api.queue += [quiz(12, correct=[1]), start(13)]
     run(api, CONFIG, tmp_path)
@@ -34,13 +35,31 @@ def test_anyone_can_send_but_only_admin_start_processes(tmp_path):
                                 "Hidden answers saved: 1\nTotal quizzes: 2")]
 
 
-def test_hidden_answer_is_saved(tmp_path):
-    api = FakeTelegram(quiz(1, question="Example question", options=("Option A", "Option B")),
-                       start(2))
+def saved_rows(root):
+    [name] = read(root, "quizzes/index.json")
+    return (root / "quizzes" / name).read_text(encoding="utf-8")
+
+
+def test_saved_as_one_row_per_line(tmp_path):
+    explanation = ("GIGO (Garbage In, Garbage Out): wrong or poor input data "
+                   "always produces wrong or poor output.")
+    api = FakeTelegram(
+        quiz(1, question="Faulty inputs lead to faulty results. It is known as _______",
+             options=("Diligence", "Versatility", "GIGO", "None of the Above"),
+             correct=[2], explanation=explanation),
+        quiz(2, question="Hidden?", options=("A", "B")),
+        start(3))
     run(api, CONFIG, tmp_path)
-    assert bank(tmp_path) == [{
-        "question": "Example question", "options": ["Option A", "Option B"],
-        "correct_index": None, "answer_available": False, "explanation": ""}]
+    assert saved_rows(tmp_path) == (
+        '[\n["Faulty inputs lead to faulty results. It is known as _______", '
+        '["Diligence", "Versatility", "GIGO", "None of the Above"], 2, '
+        f'"{explanation}"],\n["Hidden?", ["A", "B"], null, ""]\n]\n')
+
+
+def test_several_correct_answers_are_kept(tmp_path):
+    run(FakeTelegram(quiz(1, options=("a", "b", "c"), correct=[0, 2]), start(2)), CONFIG, tmp_path)
+    assert saved_rows(tmp_path) == '[\n["Q1?", ["a", "b", "c"], 0, "", [0, 2]]\n]\n'
+    assert bank(tmp_path)[0]["correct_indices"] == [0, 2]
 
 
 @pytest.mark.parametrize("command", [

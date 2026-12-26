@@ -60,22 +60,35 @@ def test_existing_repository_data_survives_migration(tmp_path):
 
     after = storage.QuizBank(tmp_path)
     assert [q for name in after.manifest for q in after.files[name]] == old
-    assert not after.legacy and storage.load_offset(tmp_path) == offset
+    assert not after.outdated and storage.load_offset(tmp_path) == offset
     meta = json.loads((tmp_path / "metadata.json").read_text())
-    assert meta["version"] == 3
+    assert meta["version"] == storage.SCHEMA_VERSION
     assert migrate(tmp_path) is False  # idempotent
 
 
-def test_migrates_old_rows_and_offset(tmp_path):
+def test_converts_objects_back_to_rows(tmp_path):
     (tmp_path / "quizzes").mkdir()
-    (tmp_path / "quizzes/batch_00000000_migrated.json").write_text(
-        '[["Q?", ["a", "b"], 1, "why"]]')
+    batch = tmp_path / "quizzes/batch_1.json"
+    batch.write_text(json.dumps([
+        {"question": "Q?", "options": ["a", "b"], "correct_index": 1,
+         "answer_available": True, "explanation": "why"},
+        {"question": "H?", "options": ["a", "b"], "correct_index": None,
+         "answer_available": False, "explanation": ""}]))
+    (tmp_path / "quizzes/index.json").write_text('["batch_1.json"]')
+    (tmp_path / "metadata.json").write_text('{"version": 3, "hashes": []}')
+    assert migrate(tmp_path) is True
+    assert batch.read_text() == (
+        '[\n["Q?", ["a", "b"], 1, "why"],\n["H?", ["a", "b"], null, ""]\n]\n')
+
+
+def test_old_rows_stay_and_offset_is_seeded(tmp_path):
+    (tmp_path / "quizzes").mkdir()
+    batch = tmp_path / "quizzes/batch_00000000_migrated.json"
+    batch.write_text('[["Q?", ["a", "b"], 1, "why"]]')
     (tmp_path / "quizzes/index.json").write_text('["batch_00000000_migrated.json"]')
     (tmp_path / "metadata.json").write_text('{"version": 2, "update_offset": 77, "hashes": ["x"]}')
     assert migrate(tmp_path) is True
-    assert json.loads((tmp_path / "quizzes/batch_00000000_migrated.json").read_text()) == [{
-        "question": "Q?", "options": ["a", "b"], "correct_index": 1,
-        "answer_available": True, "explanation": "why"}]
+    assert batch.read_text() == '[["Q?", ["a", "b"], 1, "why"]]'
     assert storage.load_offset(tmp_path) == 77
     meta = json.loads((tmp_path / "metadata.json").read_text())
     assert meta["hashes"] == [quiz_hash("Q?", ["a", "b"])] and "update_offset" not in meta
