@@ -2,43 +2,56 @@ name: Fetch Telegram Quiz
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Collects forwarded quizzes before Telegram deletes them (24 h) and answers /start.
+    # GitHub often starts scheduled runs hours late: use "Run workflow" for an instant run.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+  issues: write  # to report a failed run
 
 concurrency:
   group: fetch-quizzes
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Fetch quizzes
-        run: python bot_fetch.py
+      - name: Configure git
+        run: |
+          git config user.name "Quiz Bot"
+          git config user.email "bot@github.com"
+
+      - name: Fetch and process quizzes
+        run: python -m src.bot --push
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          ALLOWED_USER_IDS: ${{ vars.ALLOWED_USER_IDS }}
+          # A secret is hidden in logs; a variable is printed. Either one works.
+          ALLOWED_USER_IDS: ${{ secrets.ALLOWED_USER_IDS || vars.ALLOWED_USER_IDS }}
 
       - name: Validate data
         run: python validate.py
 
-      - name: Commit changes
+      - name: Open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "Quiz Bot"
-          git config user.email "bot@github.com"
-          git rm -q --ignore-unmatch quizzes.json quizzes_compact.json
-          git add quizzes metadata.json
-          git diff --cached --quiet && exit 0
-          git commit -m "Update quiz database"
-          git pull --rebase
-          git push
+          title="Quiz fetch workflow failed"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          existing=$(gh issue list --state open --search "$title in:title" --json number -q '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Failed again: $url"
+          else
+            gh issue create --title "$title" --body "Run: $url
+          Telegram keeps unfetched quizzes for 24 hours only, so please check soon."
+          fi
