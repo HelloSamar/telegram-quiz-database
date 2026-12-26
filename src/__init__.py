@@ -1,1 +1,1 @@
-""QuizFetch: collect Telegram quiz polls into JSON files.""
+"""QuizFetch: collect Telegram quiz polls into JSON files."""
