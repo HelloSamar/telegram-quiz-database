@@ -6,7 +6,7 @@
 :root{color-scheme:light dark;font-family:system-ui,sans-serif}
 body{max-width:640px;margin:2rem auto;padding:0 1rem}
 button{display:block;width:100%;margin:.4rem 0;padding:.7rem;text-align:left;font:inherit;cursor:pointer}
-.ok{background:#2e7d3233}.bad{background:#c6282833}
+.ok{background:#2e7d3233}.bad{background:#c6282833}.picked{outline:2px solid}
 </style></head><body>
 <h1>Quiz Database</h1>
 <p id="meta">Loading…</p><div id="card"></div>
@@ -14,9 +14,15 @@ button{display:block;width:100%;margin:.4rem 0;padding:.7rem;text-align:left;fon
 <script>
 let quizzes=[],score=0,asked=0;
 const $=id=>document.getElementById(id);
+// Reads quiz objects and the old [question, options, answer, explanation] rows.
+// An empty "correct" list means Telegram hid the answer.
+const read=q=>Array.isArray(q)
+  ?{question:q[0],options:q[1],correct:q[2]===null?[]:[q[2]],explanation:q[3]}
+  :{question:q.question,options:q.options,explanation:q.explanation,
+    correct:q.answer_available?(q.correct_indices||[q.correct_index]):[]};
 fetch("quizzes/index.json").then(r=>r.json())
  .then(names=>Promise.all(names.map(n=>fetch("quizzes/"+n).then(r=>r.json()))))
- .then(batches=>{quizzes=batches.flat().map(([question,options,answer,explanation])=>({question,options,answer,explanation}));next()})
+ .then(batches=>{quizzes=batches.flat().map(read);next()})
  .catch(()=>$("meta").textContent="Could not load quizzes/");
 function next(){
   $("next").hidden=true;
@@ -28,10 +34,13 @@ function next(){
   q.options.forEach((o,i)=>{
     const b=document.createElement("button");b.textContent=o;
     b.onclick=()=>{
-      asked++;if(i===q.answer)score++;
+      const known=q.correct.length>0;
+      if(known){asked++;if(q.correct.includes(i))score++}
       [...card.querySelectorAll("button")].forEach((x,j)=>{
-        x.disabled=true;if(j===q.answer)x.className="ok";else if(j===i)x.className="bad"});
-      if(q.explanation){const p=document.createElement("p");p.textContent=q.explanation;card.append(p)}
+        x.disabled=true;
+        if(q.correct.includes(j))x.className="ok";else if(j===i)x.className=known?"bad":"picked"});
+      const note=known?q.explanation:"Telegram hid the answer for this quiz, so it is not scored.";
+      if(note){const p=document.createElement("p");p.textContent=note;card.append(p)}
       $("meta").textContent=`Score ${score}/${asked}`;$("next").hidden=false};
     card.append(b)});
 }

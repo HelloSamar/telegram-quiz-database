@@ -1,25 +1,30 @@
-"""Validate every batch file in quizzes/. Exit 1 on any problem (used in CI)."""
-import os
+"""Check every quiz file and the inbox. Exit status 1 on any problem (used in CI)."""
 import sys
+from pathlib import Path
 
-from quizlib import load_json, validate_row
+from src import storage
 
-FOLDER = "quizzes"
-bad = total = files = 0
-for name in sorted(os.listdir(FOLDER)) if os.path.isdir(FOLDER) else []:
-    if not name.endswith(".json") or name == "index.json":
-        continue
-    files += 1
-    rows = load_json(os.path.join(FOLDER, name), None)
-    if not isinstance(rows, list):
-        bad += 1
-        print(f"{name}: must be a JSON list")
-        continue
-    for i, row in enumerate(rows):
-        total += 1
-        problems = validate_row(row)
-        if problems:
+
+def main():
+    paths = sorted(p for p in Path(storage.QUIZ_DIR).glob("*.json") if p.name != "index.json")
+    inbox = Path(storage.INBOX)
+    paths += [inbox] if inbox.exists() else []
+    bad = total = 0
+    for path in paths:
+        entries = storage.read_json(path, [])
+        if not isinstance(entries, list):
             bad += 1
-            print(f"{name} #{i}: {'; '.join(problems)}")
-print(f"{files} files, {total} quizzes checked, {bad} invalid")
-sys.exit(1 if bad else 0)
+            print(f"{path}: must be a JSON list")
+            continue
+        for i, entry in enumerate(entries):
+            total += 1
+            found = storage.problems(storage.from_legacy(entry))
+            if found:
+                bad += 1
+                print(f"{path} #{i}: {'; '.join(found)}")
+    print(f"{len(paths)} files, {total} quizzes checked, {bad} invalid")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
