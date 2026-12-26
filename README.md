@@ -43,7 +43,7 @@ Total quizzes: 1200
 
 Telegram tells a bot the correct answer only if the quiz is **closed**, or was sent (not
 forwarded) by the bot or to the private chat with the bot. A forwarded open quiz is saved with
-`"correct_index": null, "answer_available": false`. Forward it again after it closes and the
+`null` as its correct index. Forward it again after it closes and the
 answer is filled in.
 
 ## Data
@@ -51,10 +51,12 @@ answer is filled in.
 `quizzes/index.json` lists the batch files. Each holds one quiz per line:
 
 ```json
-{"question": "…", "options": ["A", "B"], "correct_index": 0, "answer_available": true, "explanation": "…"}
+["question", ["option A", "option B", "option C"], 2, "explanation"]
 ```
 
-A quiz with several correct answers also has `correct_indices`. `index.html` (GitHub Pages) plays them.
+The items are the question, the options, the index of the correct option (counting from 0)
+and the explanation. A hidden answer is `null`. A quiz with several correct answers has a
+fifth item listing all of them. `index.html` (GitHub Pages) plays them.
 
 Duplicates are detected from the question and options, ignoring case, extra spaces, option order
 and counters such as `[3/10]` or `Q90/100:`.

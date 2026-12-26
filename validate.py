@@ -18,7 +18,7 @@ def main():
             continue
         for i, entry in enumerate(entries):
             total += 1
-            found = storage.problems(storage.from_legacy(entry))
+            found = storage.problems(storage.from_row(entry))
             if found:
                 bad += 1
                 print(f"{path} #{i}: {'; '.join(found)}")

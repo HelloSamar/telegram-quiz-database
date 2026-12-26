@@ -14,10 +14,10 @@ button{display:block;width:100%;margin:.4rem 0;padding:.7rem;text-align:left;fon
 <script>
 let quizzes=[],score=0,asked=0;
 const $=id=>document.getElementById(id);
-// Reads quiz objects and the old [question, options, answer, explanation] rows.
-// An empty "correct" list means Telegram hid the answer.
+// Reads [question, options, answer, explanation] rows (a 5th item lists several answers)
+// and quiz objects. An empty "correct" list means Telegram hid the answer.
 const read=q=>Array.isArray(q)
-  ?{question:q[0],options:q[1],correct:q[2]===null?[]:[q[2]],explanation:q[3]}
+  ?{question:q[0],options:q[1],correct:q[4]||(q[2]===null?[]:[q[2]]),explanation:q[3]}
   :{question:q.question,options:q.options,explanation:q.explanation,
     correct:q.answer_available?(q.correct_indices||[q.correct_index]):[]};
 fetch("quizzes/index.json").then(r=>r.json())
