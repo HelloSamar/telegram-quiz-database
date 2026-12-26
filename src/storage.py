@@ -12,7 +12,7 @@ METADATA = "metadata.json"
 OFFSET = "state/telegram_offset.json"
 INBOX = "state/inbox.json"  # received quizzes waiting for the admin's /start
 DATA_PATHS = ("quizzes", "state", "metadata.json")
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class StorageError(Exception):
@@ -43,17 +43,34 @@ def write_json(path, data):
 
 
 def write_quizzes(path, quizzes):
-    """A JSON list with one quiz per line, so git diffs stay readable."""
-    lines = ",\n".join(json.dumps(quiz, ensure_ascii=False) for quiz in quizzes)
+    """A JSON list with one quiz row per line."""
+    lines = ",\n".join(json.dumps(to_row(quiz), ensure_ascii=False) for quiz in quizzes)
     _write(path, f"[\n{lines}\n]\n" if quizzes else "[]\n")
 
 
-def from_legacy(entry):
-    """Convert an old [question, options, answer, explanation] row; pass anything else through."""
-    if isinstance(entry, list) and len(entry) == 4:
-        question, options, answer, explanation = entry
-        return make_quiz(question, options, [] if answer is None else [answer], explanation)
-    return entry
+def to_row(quiz):
+    """The stored form: [question, options, correct_index, explanation].
+
+    correct_index is null when Telegram hid the answer. A quiz with several correct answers
+    has all of them in a fifth item. Anything that is not a quiz is kept as it is.
+    """
+    if not isinstance(quiz, dict) or not {"question", "options", "correct_index"} <= quiz.keys():
+        return quiz
+    row = [quiz["question"], quiz["options"], quiz["correct_index"], quiz.get("explanation", "")]
+    if "correct_indices" in quiz:
+        row.append(quiz["correct_indices"])
+    return row
+
+
+def from_row(entry):
+    """Turn a stored row into a quiz record. Objects from the previous version pass through."""
+    if not isinstance(entry, list) or len(entry) not in (4, 5):
+        return entry
+    question, options, answer, explanation, *several = entry
+    correct = several[0] if several else ([] if answer is None else [answer])
+    if not isinstance(correct, list):
+        return entry
+    return make_quiz(question, options, correct, explanation)
 
 
 def problems(quiz):
@@ -92,7 +109,7 @@ def _copy_answer(source, target):
 
 
 class QuizBank:
-    """All stored quizzes, indexed by content hash. Reads both old and new formats."""
+    """All stored quizzes, indexed by content hash. Reads rows and objects, writes rows."""
 
     def __init__(self, root="."):
         self.root = Path(root)
@@ -102,14 +119,14 @@ class QuizBank:
         self.manifest += sorted(
             p.name for p in folder.glob("batch_*.json") if p.name not in self.manifest)
         self.manifest_changed = self.manifest != listed
-        self.files, self.index, self.legacy, self.dirty = {}, {}, set(), set()
+        self.files, self.index, self.outdated, self.dirty = {}, {}, set(), set()
         for name in self.manifest:
             entries = read_json(folder / name, [])
             if not isinstance(entries, list):
                 raise StorageError(f"{QUIZ_DIR}/{name} must contain a JSON list.")
-            if any(isinstance(entry, list) for entry in entries):
-                self.legacy.add(name)
-            self.files[name] = [from_legacy(entry) for entry in entries]
+            if any(isinstance(entry, dict) for entry in entries):
+                self.outdated.add(name)
+            self.files[name] = [from_row(entry) for entry in entries]
             for quiz in self.files[name]:
                 if not problems(quiz):  # invalid entries stay in the file, untouched
                     key = quiz_hash(quiz["question"], quiz["options"])
@@ -161,7 +178,7 @@ def save_offset(root, offset):
 
 
 def load_inbox(root="."):
-    return read_json(Path(root) / INBOX, [])
+    return [from_row(entry) for entry in read_json(Path(root) / INBOX, [])]
 
 
 def save_inbox(root, quizzes):

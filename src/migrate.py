@@ -1,4 +1,4 @@
-"""Upgrade data written by earlier versions. Safe to run repeatedly.
+"""Bring stored data to the current format. Safe to run repeatedly.
 
     python -m src.migrate
 
@@ -18,8 +18,8 @@ def migrate(root="."):
         changed = True
     version = storage.read_json(root / storage.METADATA, {}).get("version")
     bank = storage.QuizBank(root)
-    if bank.legacy or version != storage.SCHEMA_VERSION:
-        bank.dirty |= bank.legacy  # rewrite old rows as objects, in the same files
+    if bank.outdated or version != storage.SCHEMA_VERSION:
+        bank.dirty |= bank.outdated  # rewrite objects as rows, in the same files
         bank.manifest_changed = True  # rewrites metadata.json with the new hashes
         bank.save()
         changed = True
